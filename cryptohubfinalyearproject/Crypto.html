@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Live Crypto Markets</title>
+    <link rel="stylesheet" href="style.css">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        .crypto-page {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+            min-height: 100vh;
+            color: #e2e8f0;
+        }
+        .navigation {
+            background: rgba(255,255,255,0.06);
+            padding: 15px;
+            border-radius: 10px;
+            margin-bottom: 20px;
+        }
+        .navigation a {
+            color: #e2e8f0;
+            text-decoration: none;
+            margin: 0 12px;
+            padding: 8px 14px;
+            border-radius: 6px;
+            transition: background 0.3s;
+        }
+        .navigation a:hover { background: rgba(255,255,255,0.12); }
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin: 10px 0 20px;
+        }
+        .header h1 { font-size: 1.8rem; margin: 0; }
+        .controls {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+        }
+        .search-input {
+            background: #0b1220;
+            color: #e2e8f0;
+            border: 1px solid #334155;
+            border-radius: 8px;
+            padding: 10px 12px;
+            min-width: 260px;
+        }
+        .refresh-btn {
+            background: linear-gradient(135deg, #22c55e 0%, #16a34a 100%);
+            color: white;
+            border: none;
+            border-radius: 8px;
+            padding: 10px 14px;
+            cursor: pointer;
+        }
+        .card {
+            background: rgba(2,6,23,0.6);
+            border: 1px solid #334155;
+            border-radius: 14px;
+            overflow: hidden;
+        }
+        .table-wrapper { overflow-x: auto; }
+        table { width: 100%; border-collapse: collapse; }
+        th, td { padding: 14px 12px; text-align: left; }
+        thead { background: rgba(255,255,255,0.05); }
+        tbody tr { border-top: 1px solid #1f2a3c; }
+        tbody tr:hover { background: rgba(255,255,255,0.04); }
+        .chip {
+            display: inline-block;
+            padding: 4px 8px;
+            border-radius: 999px;
+            font-weight: 600;
+            font-size: 0.85rem;
+        }
+        .chip.pos { color: #22c55e; background: rgba(34,197,94,0.1); }
+        .chip.neg { color: #ef4444; background: rgba(239,68,68,0.1); }
+        .muted { color: #94a3b8; font-size: 0.9rem; }
+        .loading, .error, .last-updated { margin: 14px 0; }
+        .error { background: #991b1b; color: #fff; padding: 10px; border-radius: 8px; display: none; }
+        .loading { color: #93c5fd; display: none; }
+        .last-updated { color: #94a3b8; font-size: 0.9rem; }
+        .name-cell { display: flex; align-items: center; gap: 10px; }
+        .name-cell img { width: 22px; height: 22px; border-radius: 50%; }
+        .symbol { color: #94a3b8; font-size: 0.85rem; margin-left: 6px; }
+        @media(max-width: 640px){ .controls{flex-direction: column; align-items: stretch;} }
+    </style>
+    <script>
+        const REGISTERED_CRYPTOS = [
+            { id: 'bitcoin', name: 'Bitcoin', symbol: 'BTC' },
+            { id: 'ethereum', name: 'Ethereum', symbol: 'ETH' },
+            { id: 'binancecoin', name: 'Binance Coin', symbol: 'BNB' },
+            { id: 'cardano', name: 'Cardano', symbol: 'ADA' },
+            { id: 'solana', name: 'Solana', symbol: 'SOL' },
+            { id: 'polkadot', name: 'Polkadot', symbol: 'DOT' },
+            { id: 'dogecoin', name: 'Dogecoin', symbol: 'DOGE' },
+            { id: 'avalanche-2', name: 'Avalanche', symbol: 'AVAX' },
+            { id: 'chainlink', name: 'Chainlink', symbol: 'LINK' },
+            { id: 'polygon', name: 'Polygon', symbol: 'MATIC' },
+            { id: 'litecoin', name: 'Litecoin', symbol: 'LTC' },
+            { id: 'stellar', name: 'Stellar', symbol: 'XLM' },
+            { id: 'vechain', name: 'VeChain', symbol: 'VET' },
+            { id: 'filecoin', name: 'Filecoin', symbol: 'FIL' },
+            { id: 'tron', name: 'TRON', symbol: 'TRX' }
+        ];
+
+        let cryptoData = [];
+        let refreshTimer = null;
+
+        function formatCurrency(num){
+            if(num === null || num === undefined) return 'N/A';
+            if(num >= 1_000_000_000_000) return '$' + (num/1_000_000_000_000).toFixed(2) + 'T';
+            if(num >= 1_000_000_000) return '$' + (num/1_000_000_000).toFixed(2) + 'B';
+            if(num >= 1_000_000) return '$' + (num/1_000_000).toFixed(2) + 'M';
+            if(num >= 1_000) return '$' + (num/1_000).toFixed(2) + 'K';
+            return '$' + Number(num).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 8});
+        }
+
+        function formatPrice(num){
+            if(num === null || num === undefined) return 'N/A';
+            if(num >= 1) return '$' + num.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2});
+            return '$' + num.toLocaleString(undefined, {minimumFractionDigits: 6, maximumFractionDigits: 8});
+        }
+
+        function setLastUpdated(){
+            const el = document.getElementById('lastUpdated');
+            el.textContent = new Date().toLocaleTimeString();
+        }
+
+        function showLoading(isLoading){
+            document.getElementById('loading').style.display = isLoading ? 'block' : 'none';
+        }
+
+        function showError(msg){
+            const el = document.getElementById('error');
+            el.textContent = msg;
+            el.style.display = 'block';
+            setTimeout(()=>{ el.style.display='none'; }, 5000);
+        }
+
+        async function fetchMarkets(){
+            const ids = REGISTERED_CRYPTOS.map(c=>c.id).join(',');
+            const url = `https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids=${ids}&order=market_cap_desc&per_page=250&page=1&price_change_percentage=1h,24h,7d`;
+            try{
+                showLoading(true);
+                const res = await fetch(url);
+                if(!res.ok) throw new Error('Failed to fetch market data');
+                cryptoData = await res.json();
+                renderTable(cryptoData);
+                setLastUpdated();
+            }catch(err){
+                console.error(err);
+                showError('Failed to fetch real-time data. Showing demo values.');
+                loadDemoData();
+            }finally{
+                showLoading(false);
+            }
+        }
+
+        function loadDemoData(){
+            cryptoData = [
+                { id:'bitcoin', symbol:'btc', name:'Bitcoin', image:'https://assets.coingecko.com/coins/images/1/large/bitcoin.png', current_price:43250, market_cap: 847_000_000_000, total_volume:23_400_000_000, price_change_percentage_24h:2.5 },
+                { id:'ethereum', symbol:'eth', name:'Ethereum', image:'https://assets.coingecko.com/coins/images/279/large/ethereum.png', current_price:2650, market_cap: 318_000_000_000, total_volume:15_200_000_000, price_change_percentage_24h:1.8 },
+                { id:'binancecoin', symbol:'bnb', name:'Binance Coin', image:'https://assets.coingecko.com/coins/images/825/large/binance-coin-logo.png', current_price:310, market_cap: 48_000_000_000, total_volume:1_600_000_000, price_change_percentage_24h:0.8 }
+            ];
+            renderTable(cryptoData);
+            setLastUpdated();
+        }
+
+        function renderTable(data){
+            // Sort by market cap desc
+            const sorted = [...data].sort((a,b)=> (b.market_cap||0) - (a.market_cap||0));
+            const tbody = document.getElementById('cryptoTableBody');
+            tbody.innerHTML = '';
+            sorted.forEach((c, idx)=>{
+                const change = c.price_change_percentage_24h ?? 0;
+                const row = document.createElement('tr');
+                row.innerHTML = `
+                    <td class="muted">${idx+1}</td>
+                    <td>
+                        <div class="name-cell">
+                            <img src="${c.image||''}" alt="${c.symbol}" />
+                            <div>
+                                ${c.name}
+                                <span class="symbol">${(c.symbol||'').toUpperCase()}</span>
+                            </div>
+                        </div>
+                    </td>
+                    <td>${formatPrice(c.current_price)}</td>
+                    <td>
+                        <span class="chip ${change>=0?'pos':'neg'}">${change>=0?'+':''}${change?.toFixed?.(2) ?? '0.00'}%</span>
+                    </td>
+                    <td>${formatCurrency(c.market_cap)}</td>
+                    <td>${formatCurrency(c.total_volume)}</td>
+                `;
+                tbody.appendChild(row);
+            });
+        }
+
+        function filterTable(value){
+            const v = value.trim().toLowerCase();
+            if(!v){ renderTable(cryptoData); return; }
+            const filtered = cryptoData.filter(c=>
+                (c.name||'').toLowerCase().includes(v) || (c.symbol||'').toLowerCase().includes(v)
+            );
+            renderTable(filtered);
+        }
+
+        function startAutoRefresh(){
+            if(refreshTimer) clearInterval(refreshTimer);
+            refreshTimer = setInterval(fetchMarkets, 30000);
+        }
+
+        window.addEventListener('DOMContentLoaded', ()=>{
+            fetchMarkets();
+            startAutoRefresh();
+            document.getElementById('refreshBtn').addEventListener('click', fetchMarkets);
+            document.getElementById('search').addEventListener('input', (e)=> filterTable(e.target.value));
+        });
+    </script>
+</head>
+<body>
+    <div class="crypto-page">
+        <div class="navigation">
+            <a href="home.html">Home</a>
+            <a href="Crypto.html">Crypto</a>
+            <a href="pridictor.html">Stock Predictor</a>
+            <a href="converter.html">Crypto Converter</a>
+            <a href="login.html">Login</a>
+            <a href="about.html">About Us</a>
+        </div>
+
+        <div class="header">
+            <h1><i class="fas fa-coins"></i> Live Cryptocurrency Markets</h1>
+            <div class="controls">
+                <input id="search" class="search-input" placeholder="Search by name or symbol (e.g., BTC, Ethereum)" />
+                <button id="refreshBtn" class="refresh-btn"><i class="fas fa-rotate"></i> Refresh</button>
+            </div>
+        </div>
+
+        <div id="loading" class="loading"><i class="fas fa-spinner fa-spin"></i> Fetching live market data...</div>
+        <div id="error" class="error"></div>
+
+        <div class="card table-wrapper">
+            <table>
+                <thead>
+                    <tr>
+                        <th>#</th>
+                        <th>Asset</th>
+                        <th>Price (USD)</th>
+                        <th>24h</th>
+                        <th>Market Cap</th>
+                        <th>24h Volume</th>
+                    </tr>
+                </thead>
+                <tbody id="cryptoTableBody"></tbody>
+            </table>
+        </div>
+
+        <div class="last-updated">Last updated: <span id="lastUpdated">--:--:--</span></div>
+    </div>
+</body>
+</html>
